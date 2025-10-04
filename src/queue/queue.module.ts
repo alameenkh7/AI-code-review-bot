@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { ReviewProcessor } from './review.processor';
+import { GithubModule } from '../github/github.module';
+import { AIModule } from '../ai/ai.module';
+import { ServicesModule } from '../services/services.module';
 
 @Module({
   imports: [
@@ -18,7 +22,11 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
     BullModule.registerQueue({
       name: 'pr-review',
     }),
+    GithubModule,
+    AIModule,
+    ServicesModule,
   ],
+  providers: [ReviewProcessor],
   exports: [BullModule],
 })
 export class QueueModule {}
