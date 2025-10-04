@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HttpService } from '@nestjs/axios';
-import { createPrivateKey, sign } from 'crypto';
+import { createSign } from 'crypto';
 import { firstValueFrom } from 'rxjs';
 
 @Injectable()
@@ -14,8 +14,8 @@ export class GithubAuthService {
     private readonly configService: ConfigService,
     private readonly httpService: HttpService,
   ) {
-    this.appId = this.configService.get<string>('GITHUB_APP_ID');
-    this.privateKey = this.configService.get<string>('GITHUB_PRIVATE_KEY');
+    this.appId = this.configService.get<string>('GITHUB_APP_ID') || '';
+    this.privateKey = this.configService.get<string>('GITHUB_PRIVATE_KEY') || '';
   }
 
   /**
@@ -23,18 +23,26 @@ export class GithubAuthService {
    */
   private generateJWT(): string {
     const now = Math.floor(Date.now() / 1000);
+    const header = {
+      alg: 'RS256',
+      typ: 'JWT',
+    };
     const payload = {
       iat: now - 60, // Issued at time (60 seconds in the past to account for clock drift)
       exp: now + 600, // JWT expiration time (10 minutes)
       iss: this.appId,
     };
 
-    const privateKey = createPrivateKey(this.privateKey);
-    const token = sign(JSON.stringify(payload), privateKey, {
-      algorithm: 'RS256',
-    });
+    const base64Header = Buffer.from(JSON.stringify(header)).toString('base64url');
+    const base64Payload = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const signatureInput = `${base64Header}.${base64Payload}`;
 
-    return token;
+    const sign = createSign('RSA-SHA256');
+    sign.update(signatureInput);
+    sign.end();
+    const signature = sign.sign(this.privateKey, 'base64url');
+
+    return `${signatureInput}.${signature}`;
   }
 
   /**

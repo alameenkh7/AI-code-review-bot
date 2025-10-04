@@ -77,7 +77,12 @@ export class ReviewCommentService {
       severity: CommentSeverity;
     }>
   > {
-    const filtered = [];
+    const filtered: Array<{
+      filePath: string;
+      lineNumber: number;
+      comment: string;
+      severity: CommentSeverity;
+    }> = [];
 
     for (const comment of comments) {
       const exists = await this.exists(

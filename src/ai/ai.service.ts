@@ -27,7 +27,7 @@ export class AIService {
     this.openai = new OpenAI({
       apiKey: this.configService.get<string>('OPENAI_API_KEY'),
     });
-    this.model = this.configService.get<string>('OPENAI_MODEL');
+    this.model = this.configService.get<string>('OPENAI_MODEL') || 'gpt-4-turbo';
   }
 
   /**

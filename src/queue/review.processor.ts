@@ -80,7 +80,7 @@ export class ReviewProcessor extends WorkerHost {
       if (filesToReview.length === 0) {
         await this.aiAnalysisLogService.create({
           pullRequestId,
-          modelUsed: this.configService.get<string>('OPENAI_MODEL'),
+          modelUsed: this.configService.get<string>('OPENAI_MODEL') || 'gpt-4-turbo',
           tokenUsage: 0,
           durationMs: Date.now() - startTime,
           status: AnalysisStatus.SUCCESS,
@@ -90,18 +90,18 @@ export class ReviewProcessor extends WorkerHost {
       }
 
       // Analyze each file
-      const allComments = [];
+      const allComments: any[] = [];
 
       for (const file of filesToReview) {
         try {
           const comments = await this.aiService.analyzeCode(
             file.filename,
-            file.patch,
+            file.patch || '',
           );
 
           if (comments.length > 0) {
             allComments.push(...comments);
-            totalTokens += this.aiService.estimateTokens(file.patch);
+            totalTokens += this.aiService.estimateTokens(file.patch || '');
           }
 
           // Add delay between AI calls to respect rate limits
@@ -156,7 +156,7 @@ export class ReviewProcessor extends WorkerHost {
       // Log the analysis
       await this.aiAnalysisLogService.create({
         pullRequestId,
-        modelUsed: this.configService.get<string>('OPENAI_MODEL'),
+        modelUsed: this.configService.get<string>('OPENAI_MODEL') || 'gpt-4-turbo',
         tokenUsage: totalTokens,
         durationMs: Date.now() - startTime,
         status: AnalysisStatus.SUCCESS,
@@ -171,7 +171,7 @@ export class ReviewProcessor extends WorkerHost {
       // Log the failure
       await this.aiAnalysisLogService.create({
         pullRequestId,
-        modelUsed: this.configService.get<string>('OPENAI_MODEL'),
+        modelUsed: this.configService.get<string>('OPENAI_MODEL') || 'gpt-4-turbo',
         tokenUsage: totalTokens,
         durationMs: Date.now() - startTime,
         status: AnalysisStatus.FAILED,
