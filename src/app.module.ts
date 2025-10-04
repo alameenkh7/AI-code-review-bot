@@ -1,10 +1,14 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { AppController } from './app.controller';
-import { AppService } from './app.service';
 import { validate } from './config/env.validation';
 import { getDatabaseConfig } from './config/database.config';
+import { QueueModule } from './queue/queue.module';
+import { WebhookModule } from './webhook/webhook.module';
+import { ApiModule } from './api/api.module';
+import { GithubModule } from './github/github.module';
+import { AIModule } from './ai/ai.module';
+import { ServicesModule } from './services/services.module';
 
 @Module({
   imports: [
@@ -17,8 +21,12 @@ import { getDatabaseConfig } from './config/database.config';
       useFactory: getDatabaseConfig,
       inject: [ConfigService],
     }),
+    QueueModule,
+    WebhookModule,
+    ApiModule,
+    GithubModule,
+    AIModule,
+    ServicesModule,
   ],
-  controllers: [AppController],
-  providers: [AppService],
 })
 export class AppModule {}
