@@ -61,13 +61,13 @@ export class EnvironmentVariables {
   @IsString()
   GITHUB_WEBHOOK_SECRET: string;
 
-  // OpenAI
+  // Anthropic (Claude)
   @IsString()
-  OPENAI_API_KEY: string;
+  ANTHROPIC_API_KEY: string;
 
   @IsString()
   @IsOptional()
-  OPENAI_MODEL: string = 'gpt-4-turbo';
+  ANTHROPIC_MODEL: string = 'claude-3-5-sonnet-20241022';
 }
 
 export function validate(config: Record<string, unknown>) {

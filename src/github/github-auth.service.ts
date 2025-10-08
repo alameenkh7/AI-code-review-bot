@@ -15,7 +15,10 @@ export class GithubAuthService {
     private readonly httpService: HttpService,
   ) {
     this.appId = this.configService.get<string>('GITHUB_APP_ID') || '';
-    this.privateKey = this.configService.get<string>('GITHUB_PRIVATE_KEY') || '';
+    // Replace literal \n with actual newlines in the private key
+    const rawKey = this.configService.get<string>('GITHUB_PRIVATE_KEY') || '';
+    this.privateKey = rawKey.replace(/\\n/g, '\n');
+
   }
 
   /**
@@ -50,6 +53,9 @@ export class GithubAuthService {
    */
   async getInstallationToken(installationId: string): Promise<string> {
     try {
+
+      console.log('the installation token is', installationId)
+
       const jwt = this.generateJWT();
 
       const response = await firstValueFrom(
@@ -65,6 +71,8 @@ export class GithubAuthService {
           },
         ),
       );
+
+      console.log('the installation token is', response.data);
 
       return response.data.token;
     } catch (error) {

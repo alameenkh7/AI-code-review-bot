@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import OpenAI from 'openai';
+import Anthropic from '@anthropic-ai/sdk';
 import { CommentSeverity } from '../entities';
 
 export interface CodeReviewComment {
@@ -20,14 +20,18 @@ export interface AIAnalysisResult {
 @Injectable()
 export class AIService {
   private readonly logger = new Logger(AIService.name);
-  private readonly openai: OpenAI;
+  private readonly anthropic: Anthropic;
   private readonly model: string;
 
   constructor(private readonly configService: ConfigService) {
-    this.openai = new OpenAI({
-      apiKey: this.configService.get<string>('OPENAI_API_KEY'),
+    const apiKey = this.configService.get<string>('ANTHROPIC_API_KEY');
+  
+    this.anthropic = new Anthropic({
+      apiKey: apiKey,
     });
-    this.model = this.configService.get<string>('OPENAI_MODEL') || 'gpt-4-turbo';
+    this.model =
+      this.configService.get<string>('ANTHROPIC_MODEL') ||
+      'claude-3-5-sonnet-20241022';
   }
 
   /**
@@ -42,40 +46,40 @@ export class AIService {
     try {
       const prompt = this.buildPrompt(fileName, patch);
 
-      const response = await this.openai.chat.completions.create({
+      const response = await this.anthropic.messages.create({
         model: this.model,
+        max_tokens: 4096,
+        temperature: 0.3,
+        system: `You are an expert code reviewer. Analyze the provided code changes and provide concise, actionable feedback.
+Focus on:
+- Potential bugs and runtime errors
+- Security vulnerabilities
+- Performance issues
+- Code quality and best practices
+- Type safety issues
+
+For each issue found, provide:
+1. Line number (from the diff)
+2. Severity (info/warning/critical)
+3. A concise comment (max 300 chars) with improvement suggestion
+
+Respond ONLY in valid JSON format as an array of objects:
+[{"line": number, "severity": "info|warning|critical", "comment": "your comment"}]
+
+If no issues found, return an empty array: []`,
         messages: [
-          {
-            role: 'system',
-            content: `You are an expert code reviewer. Analyze the provided code changes and provide concise, actionable feedback.
-            Focus on:
-            - Potential bugs and runtime errors
-            - Security vulnerabilities
-            - Performance issues
-            - Code quality and best practices
-            - Type safety issues
-
-            For each issue found, provide:
-            1. Line number (from the diff)
-            2. Severity (info/warning/critical)
-            3. A concise comment (max 300 chars) with improvement suggestion
-
-            Respond ONLY in valid JSON format as an array of objects:
-            [{"line": number, "severity": "info|warning|critical", "comment": "your comment"}]
-
-            If no issues found, return an empty array: []`,
-          },
           {
             role: 'user',
             content: prompt,
           },
         ],
-        temperature: 0.3,
-        max_tokens: 2000,
       });
 
       const durationMs = Date.now() - startTime;
-      const content = response.choices[0]?.message?.content || '[]';
+
+      // Extract text content from Claude's response
+      const content =
+        response.content[0]?.type === 'text' ? response.content[0].text : '[]';
 
       // Parse the AI response
       const comments = this.parseAIResponse(fileName, content);
@@ -125,7 +129,9 @@ Analyze the above code changes and provide review comments in JSON format.`;
       const parsed = JSON.parse(cleaned);
 
       if (!Array.isArray(parsed)) {
-        this.logger.warn('AI response is not an array, returning empty comments');
+        this.logger.warn(
+          'AI response is not an array, returning empty comments',
+        );
         return [];
       }
 
