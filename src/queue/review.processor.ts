@@ -91,18 +91,24 @@ export class ReviewProcessor extends WorkerHost {
 
       // Analyze each file
       const allComments: any[] = [];
+      let inputTokens = 0;
+      let outputTokens = 0;
 
       for (const file of filesToReview) {
         try {
-          const comments = await this.aiService.analyzeCode(
+          const result = await this.aiService.analyzeCode(
             file.filename,
             file.patch || '',
           );
 
-          if (comments.length > 0) {
-            allComments.push(...comments);
-            totalTokens += this.aiService.estimateTokens(file.patch || '');
+          if (result.comments.length > 0) {
+            allComments.push(...result.comments);
           }
+
+          // Track actual token usage from API
+          inputTokens += result.inputTokens;
+          outputTokens += result.outputTokens;
+          totalTokens += result.totalTokens;
 
           // Add delay between AI calls to respect rate limits
           await this.delay(1000);
@@ -112,6 +118,8 @@ export class ReviewProcessor extends WorkerHost {
           );
         }
       }
+
+      totalTokens = inputTokens + outputTokens;
 
       this.logger.log(`Generated ${allComments.length} comments from AI`);
 
@@ -126,10 +134,19 @@ export class ReviewProcessor extends WorkerHost {
         `${uniqueComments.length} unique comments (${allComments.length - uniqueComments.length} duplicates filtered)`,
       );
 
-      if (uniqueComments.length > 0) {
+      // Prioritize and limit to top 10 most relevant comments
+      const prioritizedComments = this.prioritizeComments(uniqueComments, 10);
+
+      if (prioritizedComments.length < uniqueComments.length) {
+        this.logger.log(
+          `Limited to top ${prioritizedComments.length} most relevant comments (from ${uniqueComments.length})`,
+        );
+      }
+
+      if (prioritizedComments.length > 0) {
         // Save comments to database
         await this.reviewCommentService.createMany(
-          uniqueComments.map((c) => ({
+          prioritizedComments.map((c) => ({
             pullRequestId,
             ...c,
           })),
@@ -141,7 +158,7 @@ export class ReviewProcessor extends WorkerHost {
           owner,
           repo,
           prNumber,
-          uniqueComments.map((c) => ({
+          prioritizedComments.map((c) => ({
             path: c.filePath,
             line: c.lineNumber,
             body: `${this.getSeverityEmoji(c.severity)} ${c.comment}`,
@@ -149,7 +166,7 @@ export class ReviewProcessor extends WorkerHost {
         );
 
         this.logger.log(
-          `Successfully posted ${uniqueComments.length} comments to GitHub`,
+          `Successfully posted ${prioritizedComments.length} comments to GitHub`,
         );
       }
 
@@ -163,7 +180,7 @@ export class ReviewProcessor extends WorkerHost {
       });
 
       this.logger.log(
-        `PR review completed in ${Date.now() - startTime}ms with ${totalTokens} tokens`,
+        `PR review completed in ${Date.now() - startTime}ms with ${totalTokens} tokens (input: ${inputTokens}, output: ${outputTokens})`,
       );
     } catch (error) {
       this.logger.error(`PR review failed: ${error.message}`, error.stack);
@@ -180,6 +197,32 @@ export class ReviewProcessor extends WorkerHost {
 
       throw error;
     }
+  }
+
+  /**
+   * Prioritize comments by relevance score and severity, limit to top N
+   */
+  private prioritizeComments(comments: any[], limit: number): any[] {
+    // Sort by relevance score (descending), then by severity
+    const sorted = [...comments].sort((a, b) => {
+      // Primary sort: relevance score (higher is better)
+      const scoreA = a.relevanceScore || 0;
+      const scoreB = b.relevanceScore || 0;
+
+      if (scoreA !== scoreB) {
+        return scoreB - scoreA;
+      }
+
+      // Secondary sort: severity (critical > warning > info)
+      const severityOrder = { critical: 3, warning: 2, info: 1 };
+      const severityA = severityOrder[a.severity] || 0;
+      const severityB = severityOrder[b.severity] || 0;
+
+      return severityB - severityA;
+    });
+
+    // Return top N comments
+    return sorted.slice(0, limit);
   }
 
   private getSeverityEmoji(severity: string): string {

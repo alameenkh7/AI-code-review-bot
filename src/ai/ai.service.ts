@@ -8,11 +8,14 @@ export interface CodeReviewComment {
   lineNumber: number;
   comment: string;
   severity: CommentSeverity;
+  relevanceScore?: number; // For prioritization
 }
 
 export interface AIAnalysisResult {
   comments: CodeReviewComment[];
-  tokenUsage: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
   durationMs: number;
   model: string;
 }
@@ -40,33 +43,41 @@ export class AIService {
   async analyzeCode(
     fileName: string,
     patch: string,
-  ): Promise<CodeReviewComment[]> {
+  ): Promise<AIAnalysisResult> {
     const startTime = Date.now();
 
     try {
-      const prompt = this.buildPrompt(fileName, patch);
+      // Limit patch size to reduce token usage (max ~15000 chars = ~3750 tokens)
+      const truncatedPatch = this.truncatePatch(patch, 15000);
+      const prompt = this.buildPrompt(fileName, truncatedPatch);
 
       const response = await this.anthropic.messages.create({
         model: this.model,
-        max_tokens: 4096,
-        temperature: 0.3,
-        system: `You are an expert code reviewer. Analyze the provided code changes and provide concise, actionable feedback.
-Focus on:
-- Potential bugs and runtime errors
-- Security vulnerabilities
-- Performance issues
-- Code quality and best practices
-- Type safety issues
+        max_tokens: 2048, // Reduced from 4096 to optimize costs
+        temperature: 0.2, // Reduced for more focused/deterministic output
+        system: `You are an expert code reviewer. Focus ONLY on the most critical and actionable issues.
 
-For each issue found, provide:
+PRIORITIZE (in order):
+1. Security vulnerabilities (SQL injection, XSS, auth issues, secrets exposure)
+2. Critical bugs (null pointer, race conditions, logic errors)
+3. Performance problems (N+1 queries, memory leaks, inefficient algorithms)
+4. Code quality issues that could cause bugs
+
+IGNORE:
+- Minor style preferences
+- Trivial naming suggestions
+- Issues already handled by linters
+- Overly pedantic comments
+
+For each issue:
 1. Line number (from the diff)
-2. Severity (info/warning/critical)
-3. A concise comment (max 300 chars) with improvement suggestion
+2. Severity: "critical" (security/bugs), "warning" (performance/quality), "info" (minor)
+3. Concise comment (max 200 chars) with specific improvement
 
-Respond ONLY in valid JSON format as an array of objects:
-[{"line": number, "severity": "info|warning|critical", "comment": "your comment"}]
+Respond in JSON format:
+[{"line": number, "severity": "critical|warning|info", "comment": "specific issue and fix", "score": number}]
 
-If no issues found, return an empty array: []`,
+Add a "score" field (1-10) rating the importance. If no critical issues, return empty array: []`,
         messages: [
           {
             role: 'user',
@@ -84,17 +95,36 @@ If no issues found, return an empty array: []`,
       // Parse the AI response
       const comments = this.parseAIResponse(fileName, content);
 
+      // Get actual token usage from API response
+      const inputTokens = response.usage.input_tokens;
+      const outputTokens = response.usage.output_tokens;
+      const totalTokens = inputTokens + outputTokens;
+
       this.logger.log(
-        `AI analysis completed for ${fileName}: ${comments.length} comments in ${durationMs}ms`,
+        `AI analysis for ${fileName}: ${comments.length} comments, ${totalTokens} tokens (in: ${inputTokens}, out: ${outputTokens}) in ${durationMs}ms`,
       );
 
-      return comments;
+      return {
+        comments,
+        inputTokens,
+        outputTokens,
+        totalTokens,
+        durationMs,
+        model: this.model,
+      };
     } catch (error) {
       this.logger.error(
         `AI analysis failed for ${fileName}: ${error.message}`,
         error.stack,
       );
-      return [];
+      return {
+        comments: [],
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        durationMs: Date.now() - startTime,
+        model: this.model,
+      };
     }
   }
 
@@ -142,6 +172,10 @@ Analyze the above code changes and provide review comments in JSON format.`;
           lineNumber: item.line,
           comment: this.truncateComment(item.comment),
           severity: this.mapSeverity(item.severity),
+          relevanceScore: this.calculateRelevanceScore(
+            item.severity,
+            item.score || 5,
+          ),
         }));
     } catch (error) {
       this.logger.error(
@@ -153,13 +187,50 @@ Analyze the above code changes and provide review comments in JSON format.`;
   }
 
   /**
-   * Truncate comment to max 300 characters
+   * Truncate comment to max 200 characters
    */
   private truncateComment(comment: string): string {
-    if (comment.length <= 300) {
+    if (comment.length <= 200) {
       return comment;
     }
-    return comment.substring(0, 297) + '...';
+    return comment.substring(0, 197) + '...';
+  }
+
+  /**
+   * Truncate patch to limit token usage
+   */
+  private truncatePatch(patch: string, maxChars: number): string {
+    if (patch.length <= maxChars) {
+      return patch;
+    }
+
+    const truncated = patch.substring(0, maxChars);
+    const lastNewline = truncated.lastIndexOf('\n');
+
+    // Truncate at last complete line
+    return lastNewline > 0
+      ? truncated.substring(0, lastNewline) + '\n... (patch truncated)'
+      : truncated + '\n... (patch truncated)';
+  }
+
+  /**
+   * Calculate relevance score based on severity and AI score
+   */
+  private calculateRelevanceScore(
+    severity: string,
+    aiScore: number,
+  ): number {
+    const severityWeights = {
+      critical: 10,
+      warning: 5,
+      info: 1,
+    };
+
+    const severityWeight = severityWeights[severity.toLowerCase()] || 1;
+
+    // Combine severity weight with AI score (1-10)
+    // Result: 1-100 scale
+    return severityWeight * aiScore;
   }
 
   /**
@@ -175,13 +246,5 @@ Analyze the above code changes and provide review comments in JSON format.`;
       default:
         return CommentSeverity.INFO;
     }
-  }
-
-  /**
-   * Get token usage estimate
-   */
-  estimateTokens(text: string): number {
-    // Rough estimate: ~4 characters per token
-    return Math.ceil(text.length / 4);
   }
 }
