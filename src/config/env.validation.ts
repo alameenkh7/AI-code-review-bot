@@ -39,6 +39,10 @@ export class EnvironmentVariables {
   @IsString()
   DB_DATABASE: string;
 
+  @IsString()
+  @IsOptional()
+  DB_SSL: string = 'false';
+
   // Redis
   @IsString()
   REDIS_HOST: string;

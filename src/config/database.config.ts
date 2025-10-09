@@ -19,4 +19,7 @@ export const getDatabaseConfig = (
   entities: [Repository, PullRequest, ReviewComment, AIAnalysisLog],
   synchronize: configService.get<string>('NODE_ENV') === 'development',
   logging: configService.get<string>('NODE_ENV') === 'development',
+  ssl: configService.get<string>('DB_SSL') === 'true' ? {
+    rejectUnauthorized: false, // For AWS RDS
+  } : false,
 });
