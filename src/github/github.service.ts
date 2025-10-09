@@ -125,4 +125,43 @@ export class GithubService {
       throw error;
     }
   }
+
+  /**
+   * Create an issue in a repository
+   */
+  async createIssue(
+    installationId: string,
+    owner: string,
+    repo: string,
+    issue: { title: string; body: string },
+  ): Promise<void> {
+    try {
+      const token = await this.authService.getInstallationToken(installationId);
+
+      await firstValueFrom(
+        this.httpService.post(
+          `https://api.github.com/repos/${owner}/${repo}/issues`,
+          {
+            title: issue.title,
+            body: issue.body,
+          },
+          {
+            headers: {
+              Authorization: `token ${token}`,
+              Accept: 'application/vnd.github+json',
+              'X-GitHub-Api-Version': '2022-11-28',
+            },
+          },
+        ),
+      );
+
+      this.logger.log(`Created welcome issue in ${owner}/${repo}`);
+    } catch (error) {
+      this.logger.error(
+        `Failed to create issue: ${error.message}`,
+        error.stack,
+      );
+      // Don't throw - welcome message is not critical
+    }
+  }
 }

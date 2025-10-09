@@ -11,6 +11,7 @@ import {
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
 import { GithubAuthService } from '../github/github-auth.service';
+import { GithubService } from '../github/github.service';
 import {
   RepositoryService,
   PullRequestService,
@@ -45,6 +46,18 @@ interface PullRequestWebhookPayload {
   };
 }
 
+interface InstallationWebhookPayload {
+  action: string;
+  installation: {
+    id: number;
+  };
+  repositories?: Array<{
+    id: number;
+    name: string;
+    full_name: string;
+  }>;
+}
+
 @Controller('webhook')
 export class WebhookController {
   private readonly logger = new Logger(WebhookController.name);
@@ -52,6 +65,7 @@ export class WebhookController {
   constructor(
     @InjectQueue('pr-review') private readonly reviewQueue: Queue,
     private readonly githubAuthService: GithubAuthService,
+    private readonly githubService: GithubService,
     private readonly repositoryService: RepositoryService,
     private readonly pullRequestService: PullRequestService,
   ) {}
@@ -70,6 +84,18 @@ export class WebhookController {
     if (!signature || !this.githubAuthService.verifyWebhookSignature(rawPayload, signature)) {
       this.logger.warn('Invalid webhook signature');
       throw new BadRequestException('Invalid signature');
+    }
+
+    // Handle installation events
+    if (event === 'installation' && payload.action === 'created') {
+      try {
+        await this.handleInstallation(payload as InstallationWebhookPayload);
+        return { message: 'Installation successful' };
+      } catch (error) {
+        this.logger.error(`Failed to handle installation: ${error.message}`, error.stack);
+        // Don't throw - installation can continue even if welcome message fails
+        return { message: 'Installation processed' };
+      }
     }
 
     // Only handle pull_request events
@@ -144,6 +170,68 @@ export class WebhookController {
     this.logger.log(
       `Queued review job for PR #${pull_request.number}`,
     );
+  }
+
+  private async handleInstallation(
+    payload: InstallationWebhookPayload,
+  ): Promise<void> {
+    const { installation, repositories } = payload;
+
+    this.logger.log(`App installed on ${repositories?.length || 0} repositories`);
+
+    // Post welcome issue to the first repository
+    if (repositories && repositories.length > 0) {
+      const repo = repositories[0];
+      const [owner, repoName] = repo.full_name.split('/');
+
+      await this.githubService.createIssue(
+        installation.id.toString(),
+        owner,
+        repoName,
+        {
+          title: '🤖 AI Code Review Bot - Successfully Installed!',
+          body: `## Welcome to AI Code Review Bot by Rearway Technologies! 🎉
+
+Thank you for installing our AI-powered code review assistant.
+
+### ✅ What happens next?
+
+1. **Open a pull request** (or push to an existing one)
+2. **Our bot will automatically review** your code within minutes
+3. **You'll receive line-by-line review comments** directly on your code with:
+   - 🔴 **Critical** - Security issues, bugs
+   - ⚠️ **Warning** - Performance issues, best practices
+   - ℹ️ **Info** - Code quality improvements
+
+### 🎯 What We Review
+
+- **Security vulnerabilities** - Potential security issues and best practices
+- **Performance optimizations** - Suggestions for better performance
+- **Code quality** - Best practices and maintainability improvements
+- **Type safety** - TypeScript and type-related issues
+- **Bug detection** - Potential runtime errors and edge cases
+
+### 🌐 Supported Languages
+
+JavaScript, TypeScript, Python, Java, Go, and more!
+
+### 📚 Need Help?
+
+- **Documentation**: [https://www.rearway.com/docs](https://www.rearway.com/docs)
+- **Support**: support@rearway.com
+- **Issues**: Report bugs or request features on our GitHub
+
+### 🚀 Ready to Start?
+
+Simply create or update a pull request and watch the magic happen!
+
+---
+*Powered by Claude AI • Built with ❤️ by [Rearway Technologies](https://www.rearway.com)*`,
+        },
+      );
+
+      this.logger.log(`Posted welcome issue to ${repo.full_name}`);
+    }
   }
 
   private mapPrStatus(state: string): PullRequestStatus {
