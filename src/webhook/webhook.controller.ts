@@ -217,8 +217,8 @@ JavaScript, TypeScript, Python, Java, Go, and more!
 
 ### 📚 Need Help?
 
-- **Documentation**: [https://www.rearway.com/docs](https://www.rearway.com/docs)
-- **Support**: support@rearway.com
+- **Documentation**: [https://www.rearway.com/reviewmateai-docs](https://www.rearway.com/reviewmateai-docs)
+- **Support**: alameen@rearway.com
 - **Issues**: Report bugs or request features on our GitHub
 
 ### 🚀 Ready to Start?
